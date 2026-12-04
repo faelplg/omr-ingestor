@@ -29,6 +29,8 @@ check() {
 }
 
 pass='Issue link check passed.'
+# Backticks are literal Markdown in the expected error message.
+# shellcheck disable=SC2016
 missing='::error::Add `Refs #N`'
 conflict='::error::This PR uses Refs but also has a closing phrase'
 skip='::notice::Skipping issue link check for a bot author.'
@@ -65,6 +67,8 @@ check 'bare URL is not a link' '' 'https://github.com/faelplg/radiant/issues/12'
 check 'literal phrase inside URL counts' '' 'https://example.test/?text=Refs #12' User faelplg 0 "$pass"
 check 'keyword and reference must share a line' '' $'Refs\n#12' User faelplg 1 "$missing"
 check 'invalid numeric suffix' '' 'Refs #12abc' User faelplg 1 "$missing"
+# Command substitutions are literal fixture data and must not execute.
+# shellcheck disable=SC2016
 check 'shell input remains data' 'Refs #12' '$(exit 99); `exit 99`; "quoted"' User faelplg 0 "$pass"
 
 for phrase in \
