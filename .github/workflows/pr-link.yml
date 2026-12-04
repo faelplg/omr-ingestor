@@ -1,0 +1,65 @@
+name: pr-link
+
+on:
+  # pull_request runs the workflow from the PR's merge commit with a read-only
+  # token and no secrets, including on forks. Do not add a checkout or any step
+  # that runs untrusted code.
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  pr-link:
+    name: pr-link
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check issue link
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+
+          if printf '%s\n' "$AUTHOR_TYPE" | grep -Ei '^bot$' > /dev/null ||
+             printf '%s\n' "$AUTHOR_LOGIN" | grep -Ei '\[bot\]$' > /dev/null; then
+            printf '%s\n' '::notice::Skipping issue link check for a bot author.'
+            exit 0
+          fi
+
+          # Scan literal text, including code blocks and URLs, without parsing Markdown.
+          # Bare issue URLs do not count. Each keyword and reference must share a line.
+          # Closing phrases also recognize full GitHub issue URLs. Markdown emphasis
+          # and a link's opening bracket are tolerated; a colon may omit whitespace.
+          # In "Refs #1, #2", #1 qualifies; repeat the keyword to qualify another issue.
+          # Any Ref/Refs link combined with any closing phrase fails, even for different issues.
+          text="${TITLE}"$'\n'"${BODY}"
+          issue='(#[1-9][0-9]*|[[:alnum:]_.-]+/[[:alnum:]_.-]+#[1-9][0-9]*)([^[:alnum:]_]|$)'
+          closing_issue="(${issue}|https?://github[.]com/[[:alnum:]_.-]+/[[:alnum:]_.-]+/issues/[1-9][0-9]*([^[:alnum:]_]|$))"
+          keyword_start='(^|[^[:alnum:]_])[*_]*'
+          separator='[*_]*(:[[:space:]]*|[[:space:]]+)\[?'
+          link="${keyword_start}(closes|close|closed|fixes|fix|fixed|refs|ref)${separator}${issue}"
+          refs="${keyword_start}refs?${separator}${issue}"
+          closing="${keyword_start}(closes|close|closed|fixes|fix|fixed|resolves|resolve|resolved)${separator}${closing_issue}"
+
+          if ! printf '%s\n' "$text" | grep -Ei "$link" > /dev/null; then
+            # Backticks are literal Markdown in the author guidance.
+            # shellcheck disable=SC2016
+            printf '%s\n' '::error::Add `Refs #N` (plan or partial PR) or `Closes #N` (PR that finishes the issue) to the PR title or body.'
+            exit 1
+          fi
+
+          if printf '%s\n' "$text" | grep -Ei "$refs" > /dev/null &&
+             printf '%s\n' "$text" | grep -Ei "$closing" > /dev/null; then
+            # Backticks are literal Markdown in the author guidance.
+            # shellcheck disable=SC2016
+            printf '%s\n' '::error::This PR uses Refs but also has a closing phrase (for example `close #82`). Rephrase it (for example `relates to #82`) or switch to Closes if it really finishes the issue.'
+            exit 1
+          fi
+
+          printf '%s\n' 'Issue link check passed.'
