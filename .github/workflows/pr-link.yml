@@ -1,7 +1,10 @@
 name: pr-link
 
 on:
-  pull_request:
+  # pull_request_target runs the base branch workflow. This job is safe because it
+  # has no checkout, permissions or secrets and only reads event metadata.
+  # Do not add a checkout or any step that runs PR code.
+  pull_request_target:
     types: [opened, edited, synchronize, reopened, ready_for_review]
 
 permissions: {}
